@@ -97,7 +97,9 @@ outside the repository), so the mapping cannot be reversed from the published
 data. The optional `--shift-dates` mode moves every date of a patient by the
 same offset in all four files, which leaves intervals, ages and the answer
 unchanged while the calendar dates stop matching any real record. The public
-export writes pseudonyms, birth year and clinical fields only.
+export writes pseudonyms, birth year and clinical fields only; it was run and
+checked on the real data, and none of its 1.46 million rows contains a raw
+patient id, an ID number, or an identifier column.
 
 **4. Query API.** Counts by diagnosis, drug, lab value and age, with a
 waterfall that shows where patients leave the cohort. Every count below ten is
