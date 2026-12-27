@@ -1,0 +1,11 @@
+# data is never committed: the brief says don't upload it
+data/
+out/
+out-shifted/
+tests/fixtures/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.salt
+__pycache__/
+*.pyc

@@ -1,0 +1,112 @@
+# Design, limits, and what was left out
+
+*One page. Dumroo Hackathon 2026, Problem 3, Mini Clinical Data Platform.*
+
+## The shape of it
+
+Four CSVs go in; one SQLite file comes out; a small JSON API answers cohort
+questions over it. Three decisions carry the design.
+
+**Every row has a fate.** Validation runs in a fixed order per row (column
+count, required fields, known patient, date, value, unit) and anything that
+fails is written to `rejected_rows` with its line number and reason code. On
+the supplied data that is 18,535 rows explained, not dropped, and the run
+report reconciles each file: rows read = kept + rejected. That reconciliation
+is also a self-audit check, so a silent drop fails the build rather than
+quietly moving a number.
+
+**The answer is a query, not a constant.** The research question lives in
+`config.py` as a filter: diagnosis 44054006 any date, earliest metformin start,
+age at that date, HbA1c 4548-4 strictly above 5.7% on a strictly later calendar
+day. The engine turns that filter into one SQL statement, and the same engine
+answers any other filter a researcher writes. Nothing about a patient id or an
+expected count appears anywhere in the code, so the same command works on
+another folder with the same layout.
+
+**Small numbers are not answers.** The API refuses any count under ten and says
+why; the waterfall suppresses any step under ten rather than letting a reader
+subtract two numbers to recover one patient. Every query is logged with its
+parameters and its outcome.
+
+## What it produces
+
+3,539 patients → 382 with a type 2 diabetes diagnosis → 215 on metformin → 215
+of them 18 or over at that first start → **66** with a qualifying HbA1c on a
+later day.
+
+Two extras beyond the brief. The **waterfall** is the answer plus its own audit
+trail: each step is the previous filter plus one more, so the reader sees which
+rule removed 149 patients instead of trusting a single number. The
+**date-shift mode** moves every date of a patient by the same stable offset in
+all four files; the answer is unchanged, which is the proof that no step of the
+pipeline quietly depends on absolute calendar dates.
+
+## Limits
+
+- eGFR (LOINC 33914-3) arrives in mL/min and mL/min/1.73 m². The conversion
+  needs body surface area, so the 14,639 rows in the minority unit are refused
+  rather than merged. Any eGFR analysis on this store needs height and weight
+  joined in first.
+- 2,222 rows dated after the patient's recorded death are refused as
+  impossible. If the death dates are the unreliable field, that rule should be
+  relaxed.
+- Duplicate detection uses stored clinical fields. Two genuinely separate
+  readings that agree on patient, test, date, value and unit collapse into one.
+  That cannot change a patient-level count, which is all the platform reports.
+- The API has no authentication and binds to localhost. It assumes one trusted
+  operator on one machine.
+
+## What was left out, and why
+
+- **Differencing protection.** The brief asks for the approach in writing, not
+  the code. Implemented: the refusal rule and the query log. Not implemented:
+  a per-researcher query budget, and suppression of one cell per published row
+  or column so that two overlapping counts cannot be subtracted. Those need a
+  notion of a researcher session, which the brief's single-operator model does
+  not have. That is the first thing I would add.
+- **A real database.** SQLite handles 1.5 million rows on a laptop and makes
+  the demo one file. A warehouse would be the right answer for concurrent
+  researchers and would also make per-session budgets natural.
+- **A UI.** The demo is the command line plus the API. A browser front end adds
+  nothing to data correctness and a lot to the surface that can leak a record.
+- **Automatic unit inference beyond the data.** Conversions are stated
+  explicitly for the pairs that appear in the file. A new corpus with a new
+  pair will be refused and counted, which is the safe failure, until someone
+  writes the conversion down.
+
+## AI log
+
+This project was built with an AI assistant in the loop, and the brief asks for
+that to be on the record. The log below is the honest version, including the
+parts where it was wrong.
+
+**What it was used for.** Reading the brief and profiling the four files
+(which columns are dates, which are timestamps, where the blanks and repeats
+actually are); drafting the pipeline, the SQL for the cohort engine, the API and
+the tests; writing this page.
+
+**What it got wrong, and what changed.**
+
+1. *A lab filter with no drug crashed.* The query builder joined the drug
+   cohort into every lab subquery, so `{"lab": {...}}` on its own produced
+   `no such table: drug`. Found by the query probe, fixed by joining the drug
+   cohort only when the filter is anchored to a drug start. The probe now
+   guards it.
+2. *The first loader was too slow to demo.* Per-row `INSERT OR IGNORE` against
+   a unique index took over two minutes and died mid-run. Rewritten to batch
+   inserts and remove duplicates in SQL afterwards, which also gave the
+   duplicate rows their line numbers back: 64 seconds for the full run.
+3. *eGFR units were treated as convertible at first.* The draft assumed the two
+   eGFR units could be reconciled. They cannot without body surface area, so
+   the rule became "convert only what is exact, refuse and count the rest".
+4. *A stop-before-start date was going to delete the row.* It now clears the
+   stop date and flags the row, because the start date is still usable and
+   deleting a prescription would move a first-metformin date.
+5. *The first API choice was FastAPI.* Rejected: the judge's machine should not
+   need a package index to run the demo, and the standard library's HTTP server
+   is enough for a local, read-mostly API.
+
+**What was rejected.** Rewriting eGFR with height and weight (a bigger join,
+more ways to be wrong, and not needed for this question); a web UI (surface
+without correctness); storing the raw patient id anywhere (the pseudonym is
+computed from it and the raw value is discarded).
