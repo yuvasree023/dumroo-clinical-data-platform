@@ -10,6 +10,7 @@ query layer at probes designed to single out one patient.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import tempfile
@@ -41,8 +42,14 @@ def _answer(report: dict) -> int | None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", default="data", help="folder holding the four CSV files")
+    args = parser.parse_args()
+    data_dir = Path(args.data)
+    if not data_dir.is_absolute():
+        data_dir = ROOT / data_dir
     fixtures = ROOT / "tests" / "fixtures"
-    cases = build_all(ROOT / "data", fixtures)
+    cases = build_all(data_dir, fixtures)
     failures = 0
     baseline = None
 

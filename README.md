@@ -36,9 +36,9 @@ Useful flags:
 | --- | --- |
 | `--out DIR` | where the store and reports go (default `out/`) |
 | `--audit` | run the invariant checks against the finished store |
-| `--export-public` | also write the de-identified CSV dataset to `out/public/` |
+| `--export-public` | write the de-identified CSV dataset to `out/public/` (only on a store built with `--shift-dates`) |
 | `--shift-dates` | shift every patient's dates by a stable random offset |
-| `--min-cell N` | smallest reportable count (default 10) |
+| `--min-cell N` | smallest reportable count (default 10; anything lower is refused) |
 
 Then serve the query API:
 
@@ -97,13 +97,19 @@ outside the repository), so the mapping cannot be reversed from the published
 data. The optional `--shift-dates` mode moves every date of a patient by the
 same offset in all four files, which leaves intervals, ages and the answer
 unchanged while the calendar dates stop matching any real record. The public
-export writes pseudonyms, birth year and clinical fields only; it was run and
-checked on the real data, and none of its 1.46 million rows contains a raw
-patient id, an ID number, or an identifier column.
+export writes pseudonyms, birth year, gender and clinical fields only: no
+free-text results, because a text result is exactly where a name or an address
+can hide, and no race or ethnicity, which narrow a pseudonym without being
+needed for a clinical question. It also refuses to run at all on a store built
+without `--shift-dates`, since a calendar date plus a birth year re-identifies a
+patient in a small cohort. It was run and checked on the real data: no raw
+patient id, no ID number, no identifier column, and none of the 106,789 text
+values in the store looks like a name, an address, a phone number or an ID.
 
 **4. Query API.** Counts by diagnosis, drug, lab value and age, with a
 waterfall that shows where patients leave the cohort. Every count below ten is
-refused, not rounded, and every query is logged. There is no endpoint that
+refused, not rounded, and every query is logged, including the ones that were
+refused: a refusal is the most informative query in the log. There is no endpoint that
 returns a patient row and none that takes a patient id.
 
 ```
@@ -134,7 +140,7 @@ HbA1c row was lost to a unit rule is checked rather than assumed.
 ## Breaking it on purpose
 
 ```bash
-python tests/run_bad_input_tests.py
+python tests/run_bad_input_tests.py --data ./data
 ```
 
 Builds four damaged copies of the data and checks what happens: a lab result in
@@ -143,6 +149,26 @@ impossible dates, a record for an unknown patient, a short row and duplicate
 rows. It then probes the query layer with a count that would single out one
 patient, a filter key that looks like a patient id, and a misspelled filter key.
 All checks pass; the script exits non-zero if any of them stops working.
+
+## Self-audit
+
+```bash
+python run.py --data ./data --audit
+```
+
+Eight invariant checks run against the finished store, and the command exits
+non-zero if any of them stops holding:
+
+| check | what it protects |
+| --- | --- |
+| accounting | every input row is either stored or rejected, per file |
+| privacy, columns | no identifier column, no raw patient id, no ID number anywhere |
+| privacy, free text | no text value or ledger entry looks like a name, address, phone number or ID, and no free text is exported |
+| normalisation | every numeric lab test is reported in exactly one unit |
+| integrity | every record joins to a known patient |
+| disclosure, small cells | a one-patient cohort is refused at the floor of ten |
+| disclosure, floor | the store was built with a floor at or above the minimum |
+| plausibility, years | every birth year is inside the accepted range |
 
 ## Limits, and what was left out
 
@@ -158,12 +184,14 @@ All checks pass; the script exits non-zero if any of them stops working.
   measurements that happen to share patient, test, date, value and unit are
   kept once. That cannot change a patient-level count, which is all the
   platform answers.
-- **No differencing protection in code.** The query log records every request
-  so overlapping queries can be reviewed, and counts under ten are refused, but
-  a researcher asking two overlapping questions can still subtract them. The
-  design note explains how that would be handled properly: a per-researcher
-  query budget, suppression of one cell in any row or column that is published
-  together, and a review of the log before any result leaves the platform.
+- **Differencing protection is partly coded.** In code: counts under ten are
+  refused; a waterfall step whose difference from the step before it is under
+  ten is withheld, along with the difference of the step after it, so two
+  published numbers cannot be subtracted down to one patient; and every query is
+  logged, refusals included. Not in code: treating one researcher's queries as a
+  single disclosure problem, with a budget and a comparison against the cohorts
+  already returned. That needs a researcher session, which a single-operator
+  local API does not have. The design note says how it would work.
 - **No authentication.** The API binds to localhost and assumes one trusted
   operator. Real deployment needs accounts, per-user query budgets and TLS.
 - **Single machine, single file.** SQLite is enough for 1.5 million rows and
@@ -182,6 +210,11 @@ dumroo/cohort.py           filter validation, counts, waterfall, small-cell rule
 dumroo/api.py              the JSON API
 dumroo/pipeline.py         the run, the report, the public export, the self-audit
 tools/verify_answer.py     recomputes the answer from the CSVs, independent of the pipeline
+tools/compare_shift.py     shows the dates moved and the answer did not
+tools/capture_demo.py      runs the demo commands and records their real output
+tools/render_demo.py       turns that recording into the video
+tests/test_core.py         the rules, one test each
+tests/test_regressions.py  one test per hole an external review found
 tests/make_bad_cases.py    builds the damaged fixtures
 tests/run_bad_input_tests.py  the bad-input suite
 DESIGN.md                  one-page design note and limits

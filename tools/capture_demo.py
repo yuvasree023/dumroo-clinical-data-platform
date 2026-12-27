@@ -43,11 +43,21 @@ STEPS = [
       "echo '       -d '\\''{\"lab\":{\"code\":\"4548-4\",\"op\":\">\",\"value\":9.5}}'\\'''; "
       "curl -s -i -X POST localhost:8011/cohort/count -H 'Content-Type: application/json' "
       "-d '{\"lab\":{\"code\":\"4548-4\",\"op\":\">\",\"value\":9.5}}' | head -20; "
+      "echo; echo '$ curl -s localhost:8011/queries?limit=1'; "
+      "curl -s 'localhost:8011/queries?limit=1'; echo; "
       "kill %1"],
      "curl -i -X POST localhost:8000/cohort/count -d '{lab: HbA1c > 9.5}'", 1.0, 3.0),
     ("Break it on purpose: four damaged datasets and six query probes",
      [sys.executable, "tests/run_bad_input_tests.py"],
      "python tests/run_bad_input_tests.py", 3.0, 3.0),
+    ("Bonus: every patient's dates shifted, and the answer must not move",
+     ["bash", "-c",
+      "mkdir -p out-shifted; cp -n out/.salt out-shifted/.salt 2>/dev/null; "
+      "python3 run.py --data data --out out-shifted --shift-dates"],
+     "python run.py --data data --out out-shifted --shift-dates", 14.0, 3.0),
+    ("Same data, same answer, different dates",
+     [sys.executable, "tools/compare_shift.py"],
+     "python tools/compare_shift.py --plain out --shifted out-shifted", 1.0, 4.0),
 ]
 
 
@@ -79,12 +89,16 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default="data")
     parser.add_argument("--out", default="/tmp/demo_events.json")
+    parser.add_argument("--only", default="", help="comma-separated step indices to capture")
     args = parser.parse_args()
 
-    if Path("out").exists():
+    wanted = {int(part) for part in args.only.split(",") if part.strip()} if args.only else None
+    if wanted is None and Path("out").exists():
         shutil.rmtree("out")
     steps = []
-    for caption, command, display, speed, floor in STEPS:
+    for index, (caption, command, display, speed, floor) in enumerate(STEPS):
+        if wanted is not None and index not in wanted:
+            continue
         print(f"running: {caption}", flush=True)
         steps.append(run_step(caption, command, display, speed, floor))
     Path(args.out).write_text(json.dumps(steps, indent=1), encoding="utf-8")

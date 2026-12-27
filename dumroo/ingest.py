@@ -402,10 +402,14 @@ def read_observations(
                 try:
                     value_num = float(raw_value)
                 except ValueError:
-                    _queue(rejects, stats, path.name, line_no, "bad_value", raw_value[:60])
+                    # The value itself may be free text that names somebody, so
+                    # the ledger records its shape, not its contents.
+                    _queue(rejects, stats, path.name, line_no, "bad_value",
+                           f"non-numeric, {len(raw_value)} chars")
                     continue
                 if abs(value_num) > config.MAX_PLAUSIBLE_VALUE:
-                    _queue(rejects, stats, path.name, line_no, "value_out_of_range", raw_value[:60])
+                    _queue(rejects, stats, path.name, line_no, "value_out_of_range",
+                           f"outside the plausible range, {len(raw_value)} chars")
                     continue
                 if not unit:
                     _queue(rejects, stats, path.name, line_no, "missing_unit", code)

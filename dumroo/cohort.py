@@ -92,6 +92,13 @@ def validate_spec(spec: Any) -> dict:
             )
         clean["age_at"] = spec["age_at"]
 
+    # An age reference has to be anchored to something the filter actually
+    # selects, otherwise the SQL would join a cohort that was never built.
+    if clean.get("age_at") == "drug_start" and "drug" not in clean:
+        raise QueryError("age_at: drug_start needs a drug in the filter.")
+    if clean.get("age_at") == "diagnosis_start" and "diagnosis" not in clean:
+        raise QueryError("age_at: diagnosis_start needs a diagnosis in the filter.")
+
     if "lab" in spec:
         lab = spec["lab"]
         if not isinstance(lab, dict):
@@ -203,7 +210,16 @@ def _build(spec: dict, *, up_to: int) -> tuple[str, dict]:
         if reference == "drug_start":
             when = "d.first_date"
         elif reference == "diagnosis_start":
-            when = "(SELECT MIN(c.start_date) FROM conditions c WHERE c.pid = p.pid)"
+            # The earliest date of the diagnosis being asked about, not the
+            # earliest date of any condition the patient happens to have.
+            if "diagnosis" in spec:
+                keys = ", ".join(f":dx{position}" for position in range(len(spec["diagnosis"])))
+                when = (
+                    "(SELECT MIN(c.start_date) FROM conditions c"
+                    f" WHERE c.pid = p.pid AND c.code IN ({keys}))"
+                )
+            else:
+                when = "(SELECT MIN(c.start_date) FROM conditions c WHERE c.pid = p.pid)"
         else:
             when = "(SELECT MAX(o.obs_date) FROM observations o WHERE o.pid = p.pid)"
         age_expr = _AGE_SQL.format(when=when)
@@ -251,29 +267,48 @@ STEP_LABELS = {
 def explain(
     conn: sqlite3.Connection, spec: dict, min_cell: int = config.MIN_CELL
 ) -> dict:
-    """The same answer as a waterfall.
+    """The same answer as a waterfall, without letting the steps subtract to one.
 
-    Each step adds one filter to the one before it, so the differences are the
-    patients that step removed. Steps that would report fewer than ``min_cell``
-    patients are suppressed rather than rounded, and the final count is the
-    number the plain count endpoint returns.
+    Each step adds one filter to the one before it. A step is published only if
+    its own count reaches ``min_cell`` *and* the change from the step before it
+    is either zero or at least ``min_cell``. A difference of one to nine
+    patients is itself a small cell: publishing both counts would let a reader
+    subtract them and name those patients. So the later step is suppressed
+    instead, and the step after it loses its difference, because a published
+    count plus a published difference would reconstruct the suppressed one.
     """
 
     spec = validate_spec(spec)
-    steps = []
-    previous: int | None = None
+    steps: list[dict] = []
+    previous_value: int | None = None
+    previous_published = False
+
     for up_to in range(1, 6):
         value = _count(conn, spec, up_to=up_to)
+        delta = None if previous_value is None else previous_value - value
+        small_delta = delta is not None and 0 < delta < min_cell
+        publish_count = value >= min_cell and not small_delta
+
         entry: dict[str, Any] = {"step": up_to, "label": STEP_LABELS[up_to]}
-        if value < min_cell:
-            entry["suppressed"] = True
-            entry["count"] = None
+        withheld = not publish_count
+        entry["count"] = value if publish_count else None
+
+        if delta is None:
+            entry["removed"] = None
+        elif previous_published and publish_count and (delta == 0 or delta >= min_cell):
+            entry["removed"] = delta
         else:
-            entry["count"] = value
-            entry["removed"] = None if previous is None else previous - value
+            entry["removed"] = None
+            withheld = True
+
+        if withheld:
+            entry["suppressed"] = True
         steps.append(entry)
-        previous = value
-    final = steps[-1]["count"]
+        previous_value = value
+        previous_published = publish_count
+
+    last = steps[-1]
+    final = last["count"] if not last.get("suppressed") else None
     return {
         "spec": spec,
         "steps": steps,

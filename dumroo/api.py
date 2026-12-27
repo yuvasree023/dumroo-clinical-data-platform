@@ -128,13 +128,19 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/cohort/count":
                 result = cohort.count(conn, spec, min_cell=self.min_cell)
                 result["endpoint"] = "/cohort/count"
+                outcome = result.get("count")
             else:
                 result = cohort.explain(conn, spec, min_cell=self.min_cell)
                 result["endpoint"] = "/cohort/explain"
+                outcome = result.get("final")
+        except cohort.SmallCell:
+            # A refusal is a query too, and the log is what makes a run of
+            # overlapping queries reviewable. Log it before the error leaves.
+            self._log(path, spec, None, True)
+            raise
         finally:
             conn.close()
-        self._log(path, spec, result.get("count") if path == "/cohort/count" else result.get("final"),
-                  result.get("suppressed", False))
+        self._log(path, spec, outcome, bool(result.get("suppressed", False)))
         return result
 
     def _research(self) -> dict:
@@ -220,7 +226,19 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
 
 
+def _checked_min_cell(min_cell: int) -> int:
+    """The disclosure floor is not a tunable. Refuse anything below it."""
+
+    if not isinstance(min_cell, int) or min_cell < config.MIN_CELL_FLOOR:
+        raise SystemExit(
+            f"min_cell must be at least {config.MIN_CELL_FLOOR}; "
+            f"{min_cell!r} would switch the protection off."
+        )
+    return min_cell
+
+
 def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000, min_cell: int = config.MIN_CELL) -> None:
+    min_cell = _checked_min_cell(min_cell)
     Handler.db_path = str(db_path)
     Handler.min_cell = min_cell
     httpd = ThreadingHTTPServer((host, port), Handler)
@@ -240,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--min-cell", type=int, default=config.MIN_CELL)
     args = parser.parse_args(argv)
-    serve(args.db, args.host, args.port, args.min_cell)
+    serve(args.db, args.host, args.port, _checked_min_cell(args.min_cell))
     return 0
 
 

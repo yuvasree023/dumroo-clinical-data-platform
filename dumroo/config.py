@@ -25,6 +25,7 @@ REQUIRED_FILES = (
 
 # --- privacy and disclosure -------------------------------------------------
 MIN_CELL = 10  # smallest patient count the platform will ever report
+MIN_CELL_FLOOR = 10  # the entry points refuse anything lower; this is not tunable
 DEFAULT_DATE_SHIFT_DAYS = 365  # half-width of the per-patient shift window
 
 # --- plausibility bounds (used to reject, never to correct) -----------------

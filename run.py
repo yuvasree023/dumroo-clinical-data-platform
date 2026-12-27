@@ -59,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
+    if args.min_cell < config.MIN_CELL_FLOOR:
+        parser.error(
+            f"--min-cell must be at least {config.MIN_CELL_FLOOR}; "
+            f"{args.min_cell} would switch the protection off"
+        )
 
     shift_days = args.shift_days if args.shift_dates else 0
     report = pipeline.run(

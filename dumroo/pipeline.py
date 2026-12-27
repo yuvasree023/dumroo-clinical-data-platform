@@ -22,6 +22,18 @@ from .store import Store
 SALT_FILE = ".salt"
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+# Free text is where an identifier actually hides: a name after a title, a
+# street address, a phone number. These are the shapes the audit looks for.
+HONORIFIC_RE = re.compile(r"\b(?:Mr|Mrs|Ms|Miss|Dr|Prof)\.?\s+[A-Z][a-z]+")
+STREET_RE = re.compile(
+    r"\b\d{1,5}\s+[A-Za-z][A-Za-z.'-]*\s+"
+    r"(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Court|Ct|Place|Pl|Way|Boulevard|Blvd)\b",
+    re.I,
+)
+PHONE_RE = re.compile(
+    r"(?:\+\d{1,3}[\s-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b"
+    r"|\b\d{5}[\s-]\d{5}\b"
+)
 
 
 def _salt(out_dir: Path) -> bytes:
@@ -188,21 +200,39 @@ def _write_rejections(store: Store, path: Path) -> None:
 
 
 # --- publishing a de-identified dataset -------------------------------------
+# What a researcher gets. Free-text results are deliberately absent: a text
+# result is where a name or an address can hide, and there is no way to prove a
+# free-text field is clean. Race and ethnicity are absent for the same reason a
+# full birth date is: they are not needed to answer a clinical question and they
+# narrow a pseudonym down.
 PUBLIC_FILES = {
-    "patients": ("pid", "birth_year", "gender", "race", "ethnicity"),
+    "patients": ("pid", "birth_year", "gender"),
     "conditions": ("pid", "code", "description", "start_date", "stop_date"),
     "medications": ("pid", "generic", "start_date", "stop_date"),
-    "observations": ("pid", "code", "description", "value_num", "value_text", "unit", "obs_date"),
+    "observations": ("pid", "code", "description", "value_num", "unit", "obs_date"),
 }
 
 
 def export_public(store_path: str | Path, out_dir: str | Path) -> list[Path]:
-    """Write the researcher-facing dataset: pseudonyms only, no identifiers."""
+    """Write the researcher-facing dataset: pseudonyms only, no identifiers.
+
+    Refuses a store built without date shifting. A calendar date plus a birth
+    year is enough to re-identify a patient in a small cohort, so the export
+    only runs on a store whose dates have already been moved.
+    """
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(store_path))
     conn.row_factory = sqlite3.Row
+    shift_row = conn.execute("SELECT value FROM run_meta WHERE key = 'shift_days'").fetchone()
+    shift_days = int(shift_row["value"]) if shift_row else 0
+    if shift_days <= 0:
+        conn.close()
+        raise SystemExit(
+            "Refusing to export: this store was built without --shift-dates, so its dates are the "
+            "real calendar dates. Rebuild with --shift-dates and export that store."
+        )
     written = []
     for table, columns in PUBLIC_FILES.items():
         path = out_dir / f"{table}.csv"
@@ -324,6 +354,44 @@ def audit(store_path: str | Path, min_cell: int = config.MIN_CELL) -> list[dict]
     ).fetchone()["n"]
     record("plausibility: birth years inside the accepted range", bad_ages == 0,
            f"{bad_ages} patients outside {config.MIN_PLAUSIBLE_YEAR}-{config.MAX_PLAUSIBLE_YEAR}")
+
+    # 8. free text carries no identifier shape, and the export carries no free text
+    scanned = 0
+    suspicious = 0
+    for row in conn.execute("SELECT value_text FROM observations WHERE value_text != ''"):
+        text = row["value_text"]
+        if not isinstance(text, str):
+            continue
+        scanned += 1
+        if (
+            UUID_RE.search(text)
+            or SSN_RE.search(text)
+            or HONORIFIC_RE.search(text)
+            or STREET_RE.search(text)
+            or PHONE_RE.search(text)
+        ):
+            suspicious += 1
+    for row in conn.execute("SELECT detail FROM rejected_rows"):
+        text = row["detail"] or ""
+        if UUID_RE.search(text) or SSN_RE.search(text) or HONORIFIC_RE.search(text) or STREET_RE.search(text):
+            suspicious += 1
+    free_text_exported = any("value_text" in columns for columns in PUBLIC_FILES.values())
+    quasi = {"race", "ethnicity"} & {column for columns in PUBLIC_FILES.values() for column in columns}
+    record(
+        "privacy: free text carries no identifier shape and is not exported",
+        suspicious == 0 and not free_text_exported and not quasi,
+        f"{scanned:,} text values scanned, {suspicious} suspicious, "
+        f"free text in export {free_text_exported}, quasi-identifiers in export {sorted(quasi) or 'none'}",
+    )
+
+    # 9. the disclosure floor recorded in the store is at least the floor
+    stored_floor = conn.execute("SELECT value FROM run_meta WHERE key = 'min_cell'").fetchone()
+    floor_value = int(stored_floor["value"]) if stored_floor else 0
+    record(
+        "disclosure: the store was built with a floor at or above the minimum",
+        floor_value >= config.MIN_CELL_FLOOR,
+        f"store min_cell = {floor_value}, floor = {config.MIN_CELL_FLOOR}",
+    )
 
     conn.close()
     return checks

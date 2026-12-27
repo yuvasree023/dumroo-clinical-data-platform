@@ -58,29 +58,24 @@ pipeline quietly depends on absolute calendar dates.
 
 ## What was left out, and why
 
-- **Differencing protection.** The brief asks for the approach in writing, not
-  the code, so this is the design rather than a description of what runs. A
-  count under ten is refused, but a sequence of counts can still isolate one
-  person: ask for the cohort with a condition, then the same cohort with one
-  more filter, and the difference between two reportable numbers is one
-  patient. Narrowing an age band a year at a time, or adding filters one at a
-  time until a cohort of ten becomes a cohort of one, does the same thing.
-  The defence cannot live inside a single query, so it lives over the sequence.
-  One researcher's queries are treated as a single disclosure problem: the
-  query log already records every filter and every result, and before answering
-  a new query the platform compares its cohort with the cohorts already
-  returned to that researcher. A result that differs from any earlier result by
-  fewer than ten patients, in either direction, is refused, which covers the
-  subtraction, the one-year narrowing and the filter walk with one rule because
-  all three are a small symmetric difference. On top of that: a per-researcher
-  budget and rate limit so an exhaustive walk is slow and visible rather than
-  free; counts only, never rows; suppression of a cell rather than rounding it,
-  with the suppression recorded; and a review of the log before any result
-  leaves the platform, with small-cohort work handed to a trusted analyst who
-  releases only vetted aggregates. What exists today is the refusal rule and
-  the log the rest of it would read. What is missing is a researcher session
-  for the budget and the per-researcher comparison to hang on, which a
-  single-operator local API does not have.
+- **Differencing protection is partly coded and partly designed.** In code:
+  counts under ten are refused; a waterfall step whose difference from the step
+  before it is under ten is withheld, and the step after it loses its
+  difference, because two published numbers that differ by one name that one
+  patient; and every query is logged, refusals included, since a refusal is the
+  most informative query in the log. Not in code: one researcher's queries
+  treated as a single disclosure problem, with a per-researcher budget and a
+  comparison of a new cohort against the cohorts already returned to that
+  researcher. That needs a researcher session, which a single-operator local API
+  does not have. The rules are settled: a result that differs from any earlier
+  result by fewer than ten patients, in either direction, is refused, which
+  covers the subtraction, the one-year age-band narrowing and the added-filter
+  walk with one rule; counts only, never rows; suppression rather than rounding;
+  and a review of the log before any result leaves.
+- **The export is deliberately narrow.** It runs only on a date-shifted store,
+  and carries no free-text results and no race or ethnicity. A text result is
+  where a name or an address can hide, and a calendar date plus a birth year
+  re-identifies a patient in a small cohort.
 - **A real database.** SQLite handles 1.5 million rows on a laptop and makes
   the demo one file. A warehouse would be the right answer for concurrent
   researchers and would also make per-session budgets natural.
@@ -122,6 +117,20 @@ the tests; writing this page.
 5. *The first API choice was FastAPI.* Rejected: the judge's machine should not
    need a package index to run the demo, and the standard library's HTTP server
    is enough for a local, read-mostly API.
+
+**What the external review found.** Nine holes, every one of them real, and
+every one now fixed with a regression test. The worst: a waterfall could publish
+a step of 40 followed by 39, and a difference of one names a patient; a refused
+query was never written to the log, so the log could not support the
+differencing defence it was supposed to; a free-text result could carry a name
+into the public export, and a bad value put its raw text in the rejection
+ledger; `age_at: diagnosis_start` measured from the earliest date of any
+condition rather than the diagnosis asked about; `--min-cell 0` switched the
+protection off; `age_at: drug_start` with no drug returned a 500; the export
+kept race, ethnicity and unshifted dates; the demo never showed the one bonus
+being claimed; and the bad-input suite ignored the folder it was pointed at.
+The lesson worth keeping: the write-up claimed protections the code did not
+implement, which is worse than not claiming them.
 
 **What was rejected.** Rewriting eGFR with height and weight (a bigger join,
 more ways to be wrong, and not needed for this question); a web UI (surface

@@ -34,7 +34,7 @@ cat /tmp/refused.json
 
 echo
 echo "== 6. Break it on purpose"
-python3 tests/run_bad_input_tests.py
+python3 tests/run_bad_input_tests.py --data "$DATA"
 
 echo
 echo "== 7. Self-audit"
