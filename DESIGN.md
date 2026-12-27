@@ -59,11 +59,28 @@ pipeline quietly depends on absolute calendar dates.
 ## What was left out, and why
 
 - **Differencing protection.** The brief asks for the approach in writing, not
-  the code. Implemented: the refusal rule and the query log. Not implemented:
-  a per-researcher query budget, and suppression of one cell per published row
-  or column so that two overlapping counts cannot be subtracted. Those need a
-  notion of a researcher session, which the brief's single-operator model does
-  not have. That is the first thing I would add.
+  the code, so this is the design rather than a description of what runs. A
+  count under ten is refused, but a sequence of counts can still isolate one
+  person: ask for the cohort with a condition, then the same cohort with one
+  more filter, and the difference between two reportable numbers is one
+  patient. Narrowing an age band a year at a time, or adding filters one at a
+  time until a cohort of ten becomes a cohort of one, does the same thing.
+  The defence cannot live inside a single query, so it lives over the sequence.
+  One researcher's queries are treated as a single disclosure problem: the
+  query log already records every filter and every result, and before answering
+  a new query the platform compares its cohort with the cohorts already
+  returned to that researcher. A result that differs from any earlier result by
+  fewer than ten patients, in either direction, is refused, which covers the
+  subtraction, the one-year narrowing and the filter walk with one rule because
+  all three are a small symmetric difference. On top of that: a per-researcher
+  budget and rate limit so an exhaustive walk is slow and visible rather than
+  free; counts only, never rows; suppression of a cell rather than rounding it,
+  with the suppression recorded; and a review of the log before any result
+  leaves the platform, with small-cohort work handed to a trusted analyst who
+  releases only vetted aggregates. What exists today is the refusal rule and
+  the log the rest of it would read. What is missing is a researcher session
+  for the budget and the per-researcher comparison to hang on, which a
+  single-operator local API does not have.
 - **A real database.** SQLite handles 1.5 million rows on a laptop and makes
   the demo one file. A warehouse would be the right answer for concurrent
   researchers and would also make per-session budgets natural.

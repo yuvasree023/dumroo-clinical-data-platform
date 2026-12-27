@@ -119,6 +119,18 @@ curl -s -X POST localhost:8000/cohort/count -H 'Content-Type: application/json' 
   -d '{"diagnosis":["44054006"],"drug":"metformin","age_min":18}'
 ```
 
+## Checked a second way
+
+```bash
+python tools/verify_answer.py --data ./data
+```
+
+Recomputes the research answer directly from the four CSVs with nothing but the
+`csv` module: no store, no SQL, no shared code with the pipeline. It prints the
+same funnel (3,539 patients, 382 with type 2 diabetes, 215 on metformin) and the
+same 66, and it reports the HbA1c unit census, which is how the claim that no
+HbA1c row was lost to a unit rule is checked rather than assumed.
+
 ## Breaking it on purpose
 
 ```bash
@@ -169,6 +181,7 @@ dumroo/store.py            SQLite schema and batched writes
 dumroo/cohort.py           filter validation, counts, waterfall, small-cell rule
 dumroo/api.py              the JSON API
 dumroo/pipeline.py         the run, the report, the public export, the self-audit
+tools/verify_answer.py     recomputes the answer from the CSVs, independent of the pipeline
 tests/make_bad_cases.py    builds the damaged fixtures
 tests/run_bad_input_tests.py  the bad-input suite
 DESIGN.md                  one-page design note and limits

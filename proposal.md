@@ -46,10 +46,20 @@ answer stays 66, which is the proof that no step depends on absolute dates.
   needs height and weight joined in first.
 - 2,222 rows after the recorded death are refused as impossible. If the death
   dates are the unreliable field, that rule should be relaxed.
-- Differencing protection is described, not coded: the brief asks for the
-  approach. Implemented are the under-ten refusal and the query log. The next
-  step is a per-researcher query budget and suppression of one cell in any row
-  or column published together, which needs a notion of a researcher session.
+- Differencing protection is described, not coded, because the brief asks for
+  the approach. A count under ten is refused, but a sequence of counts can still
+  isolate one person: ask for a cohort, then the same cohort with one more
+  filter, and the difference between two reportable numbers is one patient;
+  narrowing an age band a year at a time does the same. So the defence lives
+  over the sequence, not inside a query. One researcher's queries are treated as
+  one disclosure problem, using the log that already records every filter and
+  result; a result that differs from any earlier result to that researcher by
+  fewer than ten patients is refused, which covers subtraction, narrowing and
+  filter-walking with one rule; a per-researcher budget makes an exhaustive walk
+  slow and visible; counts only, never rows, and suppression rather than
+  rounding; and the log is reviewed before results leave. What exists is the
+  refusal rule and the log the rest would read. What is missing is a researcher
+  session for the budget and the comparison to hang on.
 - No authentication: the API binds to localhost for one trusted operator. A
   warehouse, not SQLite, would be the answer for concurrent researchers.
 - No UI. It adds nothing to data correctness and a lot to the surface that can
@@ -85,3 +95,6 @@ patients, in 64 seconds, on the real files. `python -m dumroo.api --db
 out/store.sqlite` serves the API. `python tests/run_bad_input_tests.py` runs the
 four damaged datasets and the query probes; `python -m unittest discover -s
 tests` runs the 30 unit tests. Python 3.9+, standard library only, no installs.
+The answer is also checked a second way: `python tools/verify_answer.py` rebuilds
+it straight from the four CSVs with nothing but the csv module, sharing no code
+with the pipeline, and gets the same 66.
