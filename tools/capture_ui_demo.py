@@ -34,6 +34,7 @@ SCALE = 2
 
 HELPERS = r"""
 (() => {
+  const VIEW_W = 1600, VIEW_H = 900;
   if (window.__camReady) return "already";
   const stage = document.createElement('div');
   stage.id = '__stage';
@@ -232,7 +233,8 @@ class Chrome:
             "const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];})()"
         )
 
-    def click(self, selector: str) -> None:
+    def click(self, selector: str, expect: str | None = None) -> None:
+        before = self.eval(expect) if expect else None
         point = self.rect(selector)
         if not point:
             print(f"  ! no element for {selector}", file=sys.stderr)
@@ -241,6 +243,11 @@ class Chrome:
         self.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
         self.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1})
         self.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1})
+        if expect:
+            time.sleep(1.2)
+            if self.eval(expect) == before:
+                print(f"  ! click on {selector} did nothing, clicking from the page", file=sys.stderr)
+                self.eval("document.querySelector(" + json.dumps(selector) + ").click()")
 
     def type_into(self, selector: str, text: str) -> None:
         self.eval(
@@ -266,7 +273,7 @@ class Chrome:
         shutil.rmtree(self.profile, ignore_errors=True)
 
 
-TOTAL = 66.0
+TOTAL = 68.0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -320,29 +327,29 @@ def main(argv: list[str] | None = None) -> int:
         at(9.2); chrome.eval("window.__hud('01 · the query', 'Age at first metformin start, and an HbA1c above 5.7% on a later day.')")
         at(10.2); chrome.type_into("#value", "5.7")
         at(12.6); chrome.eval("window.__cam('#run', 2.0, 800)")
-        at(13.8); chrome.click("#run")
-        at(15.0); chrome.eval("window.__cam('#result .big', 1.9, 900)")
+        at(13.8); chrome.click("#run", expect="document.getElementById('result').innerText.slice(0,24)")
+        at(15.0); chrome.eval("window.__cam('#result', 1.45, 900)")
         at(16.0); chrome.eval("window.__hud('02 · the cohort', 'The platform answers from the store: 66 patients match.')")
         at(19.0); chrome.eval("window.__cam('.grid', 1.06, 900)")
-        at(20.4); chrome.click("#explain")
-        at(21.6); chrome.eval("window.__cam('#steps', 1.55, 900)")
+        at(20.4); chrome.click("#explain", expect="document.querySelectorAll('#steps .step').length")
+        at(21.6); chrome.eval("window.__cam('#result', 1.28, 900)")
         at(22.6); chrome.eval("window.__hud('02 · the cohort', 'Every step of the filter is shown, with the rows it removed.')")
         at(28.4); chrome.eval("window.__cam('.grid .card', 1.42, 900)")
         at(29.4); chrome.type_into("#age", "80")
         at(31.0); chrome.type_into("#value", "9")
         at(32.8); chrome.eval("window.__cam('#run', 2.0, 800)")
-        at(33.8); chrome.click("#run")
-        at(35.0); chrome.eval("window.__cam('.refusal', 1.75, 900)")
-        at(35.8); chrome.eval("window.__hud('03 · the refusal', 'Narrowed to the tail of the cohort, the answer is refused: below ten is not reportable.')")
-        at(41.0); chrome.eval("window.__cam('.ledger', 1.02, 950)")
-        at(41.8); chrome.eval("window.__hud('04 · the ledger', 'Every row the build read is accounted for.')")
-        at(45.4); chrome.eval("window.__cam('#recon', 1.75, 900)")
-        at(48.0); chrome.eval("window.__cam('#reasons', 1.7, 800)")
-        at(50.6); chrome.eval("window.__cam('.ledger', 1.02, 950)")
-        at(51.4); chrome.eval("window.__hud('04 · the ledger', 'Nothing dropped, nothing guessed: refusals keep their file, line and reason.')")
-        at(55.0); chrome.eval("window.__hud('', '')")
-        at(55.4); chrome.eval("window.__card('Mini Clinical Data Platform', 'github.com/yuvasree023/dumroo-clinical-data-platform')")
-        at(62.0); chrome.eval("window.__progress(100)")
+        at(33.8); chrome.click("#run", expect="document.getElementById('result').innerText.slice(0,24)")
+        at(39.6); chrome.eval("window.__cam('.refusal', 1.22, 900)")
+        at(40.4); chrome.eval("window.__hud('03 · the refusal', 'Narrowed to the tail of the cohort, the answer is refused: below ten is not reportable.')")
+        at(45.0); chrome.eval("window.__cam('.ledger', 1.02, 950)")
+        at(45.8); chrome.eval("window.__hud('04 · the ledger', 'Every row the build read is accounted for.')")
+        at(49.4); chrome.eval("window.__cam('#recon', 1.45, 900)")
+        at(52.2); chrome.eval("window.__cam('#reasons', 1.45, 800)")
+        at(54.6); chrome.eval("window.__cam('.ledger', 1.02, 950)")
+        at(55.4); chrome.eval("window.__hud('04 · the ledger', 'Nothing dropped, nothing guessed: refusals keep their file, line and reason.')")
+        at(59.0); chrome.eval("window.__hud('', '')")
+        at(59.4); chrome.eval("window.__card('Mini Clinical Data Platform', 'github.com/yuvasree023/dumroo-clinical-data-platform')")
+        at(66.0); chrome.eval("window.__progress(100)")
         at(TOTAL)
         chrome.call("Page.stopScreencast")
         time.sleep(0.4)

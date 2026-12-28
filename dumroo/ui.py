@@ -256,7 +256,9 @@ async function run(explain) {
   showSpec();
   const {status, body} = await post(explain ? "/cohort/explain" : "/cohort/count");
   const head = $("result");
-  $("endpoint").textContent = explain ? "POST /cohort/explain" : "POST /cohort/count";
+  const label = explain ? "POST /cohort/explain" : "POST /cohort/count";
+  const endpointEl = $("endpoint");
+  if (endpointEl) endpointEl.textContent = label;
   if (status === 403) {
     head.innerHTML = `<div class="refusal">
         <h3>Refused &mdash; the count is below the disclosure floor</h3>
@@ -272,9 +274,9 @@ async function run(explain) {
   const value = explain ? body.final : body.count;
   head.innerHTML = `<div class="result-head">
       <div><div class="tag">matching patients</div><div class="big" id="count">${nf.format(value)}</div></div>
-      <div class="tag">${explain ? "POST /cohort/explain" : "POST /cohort/count"}</div>
+      <div class="tag" id="endpoint">${label}</div>
     </div><div class="steps" id="steps"></div>`;
-  if (explain) renderSteps(body.explanation);
+  if (explain) renderSteps(body.steps || body.explanation || []);
 }
 
 async function ledger() {
