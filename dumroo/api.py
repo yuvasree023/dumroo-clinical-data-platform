@@ -12,15 +12,18 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import cohort, config, util
+from . import cohort, config, ui, util
 
 ROUTES_GET = (
+    "/",
     "/healthz",
     "/meta",
     "/rejections",
+    "/ingest",
     "/units",
     "/queries",
     "/research/metformin-hba1c",
@@ -38,6 +41,7 @@ class ApiError(Exception):
 class Handler(BaseHTTPRequestHandler):
     server_version = "coherent-clinical/" + config.SCHEMA_VERSION
     db_path = ""
+    report_path = "out/report.json"
     min_cell = config.MIN_CELL
 
     # -- plumbing ----------------------------------------------------------
@@ -54,6 +58,15 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(payload, indent=2).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _html(self, status: int, page: str) -> None:
+        body = page.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -78,12 +91,16 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/"
         query = parse_qs(parsed.query)
         try:
-            if path == "/healthz":
+            if path == "/":
+                self._html(200, ui.PAGE)
+            elif path == "/healthz":
                 self._json(200, {"status": "ok", "schema_version": config.SCHEMA_VERSION})
             elif path == "/meta":
                 self._json(200, self._meta())
             elif path == "/rejections":
                 self._json(200, self._rejections())
+            elif path == "/ingest":
+                self._json(200, ui.ingest_payload(self.report_path))
             elif path == "/units":
                 self._json(200, self._units())
             elif path == "/queries":
@@ -237,9 +254,16 @@ def _checked_min_cell(min_cell: int) -> int:
     return min_cell
 
 
-def serve(db_path: str, host: str = "127.0.0.1", port: int = 8000, min_cell: int = config.MIN_CELL) -> None:
+def serve(
+    db_path: str,
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    min_cell: int = config.MIN_CELL,
+    report_path: str | None = None,
+) -> None:
     min_cell = _checked_min_cell(min_cell)
     Handler.db_path = str(db_path)
+    Handler.report_path = str(report_path or Path(db_path).parent / "report.json")
     Handler.min_cell = min_cell
     httpd = ThreadingHTTPServer((host, port), Handler)
     print(f"listening on http://{host}:{port}  (store: {db_path}, min_cell: {min_cell})", flush=True)
@@ -257,8 +281,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1", help="bind address (default: localhost only)")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--min-cell", type=int, default=config.MIN_CELL)
+    parser.add_argument("--report", default=None, help="build report for the ingest ledger")
     args = parser.parse_args(argv)
-    serve(args.db, args.host, args.port, _checked_min_cell(args.min_cell))
+    serve(args.db, args.host, args.port, _checked_min_cell(args.min_cell), args.report)
     return 0
 
 
